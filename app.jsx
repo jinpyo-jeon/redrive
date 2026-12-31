@@ -42,7 +42,7 @@ function App() {
   const items = offers.filter(item => !hidden[item.id]);
   const other = [...offers.filter(item => hidden[item.id]), ...waiting];
   const [total, setTotal] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [sending, setSending] = useState(null);
   const [drafts, setDrafts] = useState({});
   const pending = useRef(null);
@@ -50,18 +50,24 @@ function App() {
   function dismiss(id, status = 'Dismissed') {
     setHidden(old => ({...old, [id]:status}));
   }
+  const refreshing = useRef(false);
   function refresh() {
-    if (!pending.current) post({type:'refresh'});
+    if (pending.current || refreshing.current) return;
+    refreshing.current = true;
+    post({type:'refresh'});
   }
   useEffect(() => {
     window.redrive = response => {
+      if (response.requestType === 'refresh') refreshing.current = false;
       if (response.items) {
         setOffers(response.items);
         setWaiting(response.waiting ?? []);
         setTotal(response.total);
-        if (response.error) setError(response.error);
+        if (response.requestType === 'refresh') {
+          setError(old => old?.requestType === 'refresh' ? null : old);
+        }
       } else if (response.error) {
-        setError(response.error);
+        setError(old => response.requestType === 'refresh' && old?.requestType === 'send' ? old : response);
         if (response.requestType === 'send' || (!response.requestType && pending.current)) {
           pending.current = null;
           setSending(null);
@@ -72,7 +78,7 @@ function App() {
           pending.current = null;
           setSending(null);
         }
-        setError('');
+        setError(null);
       }
     };
     refresh();
@@ -101,7 +107,7 @@ function App() {
     if (!item || pending.current || !text(item).trim()) return;
     pending.current = item.id;
     setSending(item.id);
-    setError('');
+    setError(null);
     post({type:'send', id:item.id, pid:item.pid, body:text(item)});
   }
   useEffect(() => {
@@ -115,7 +121,7 @@ function App() {
   });
   return <main>
     <header><div className="heading"><strong>Next steps</strong><span>{total === null ? 'Connecting…' : `${total} open sessions`}</span></div><button onClick={refresh} disabled={!!sending}>Refresh</button></header>
-    {error && <aside role="alert"><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError('')}>×</button></aside>}
+    {error && <aside role="alert"><span>{error.error}</span><button aria-label="Dismiss error" onClick={() => setError(null)}>×</button></aside>}
     <section>{items.map((item,index) => {
       const choices = item.choices ?? [];
       const continuation = item.continuation;
